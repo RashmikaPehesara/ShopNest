@@ -1,22 +1,26 @@
-
-import { Link } from "expo-router";
-import { StyleSheet, Text, View } from "react-native";
+import { useAuth } from "@clerk/expo";
+import { Redirect } from "expo-router";
+import { ActivityIndicator, View } from "react-native";
+import { useAppTheme } from "@/lib/theme";
 
 export default function Index() {
-  return (
-    <View style={styles.container}>
-      <Text className= "text-blue-500">Edit src/app/index.tsx to edit this screen. 123</Text>
+  const { isLoaded, isSignedIn } = useAuth();
+  const theme = useAppTheme();
 
-      <Link href="/about">About screen link</Link>
-      <Link href="/contact">Contact screen link</Link>
-    </View>
-  );
+  if (!isLoaded) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: theme.background,
+        }}
+      >
+        <ActivityIndicator size="large" color={theme.accent} />
+      </View>
+    );
+  }
+
+  return <Redirect href={isSignedIn ? "/(tabs)" : "/(auth)/sign-in"} />;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-});
