@@ -1,8 +1,8 @@
 import { useAuth } from "@clerk/expo";
 import { Redirect, Tabs } from "expo-router";
 import { useEffect, useRef } from "react";
-import { ActivityIndicator, View } from "react-native";
 import { BottomNavigation } from "@/components/BottomNavigation";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { useAppTheme } from "@/lib/theme";
 import { useGroceryStore } from "@/store/groceryStore";
 
@@ -27,18 +27,7 @@ export default function TabsLayout() {
   }, [isLoaded, isSignedIn, fetchItems, reset]);
 
   if (!isLoaded) {
-    return (
-      <View
-        style={{
-          flex: 1,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: theme.background,
-        }}
-      >
-        <ActivityIndicator size="large" color={theme.accent} />
-      </View>
-    );
+    return <LoadingScreen />;
   }
 
   if (!isSignedIn) {

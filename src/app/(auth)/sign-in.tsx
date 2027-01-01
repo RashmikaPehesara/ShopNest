@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useGlassPopup } from "@/components/GlassPopup";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { useAppTheme } from "@/lib/theme";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -39,16 +40,7 @@ export default function SignInScreen() {
   }
 
   if (completingAuth) {
-    return (
-      <View
-        style={[
-          styles.completingContainer,
-          { backgroundColor: theme.background },
-        ]}
-      >
-        <ActivityIndicator size="large" color={theme.accent} />
-      </View>
-    );
+    return <LoadingScreen />;
   }
 
   const handleOAuth = async (strategy: Provider, label: string) => {

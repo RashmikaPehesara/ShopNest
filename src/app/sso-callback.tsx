@@ -2,8 +2,7 @@ import { useAuth } from "@clerk/expo";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect } from "react";
-import { ActivityIndicator, View } from "react-native";
-import { useAppTheme } from "@/lib/theme";
+import { LoadingScreen } from "@/components/LoadingScreen";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -13,7 +12,6 @@ export default function SSOCallbackScreen() {
     error?: string;
     error_description?: string;
   }>();
-  const theme = useAppTheme();
 
   useEffect(() => {
     WebBrowser.maybeCompleteAuthSession();
@@ -27,16 +25,5 @@ export default function SSOCallbackScreen() {
     return <Redirect href="/(auth)/sign-in" />;
   }
 
-  return (
-    <View
-      style={{
-        flex: 1,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: theme.background,
-      }}
-    >
-      <ActivityIndicator size="large" color={theme.accent} />
-    </View>
-  );
+  return <LoadingScreen />;
 }
