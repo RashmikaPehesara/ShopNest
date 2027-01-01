@@ -4,6 +4,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useColorScheme } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { GlassPopupProvider } from "@/components/GlassPopup";
 import "../../global.css";
 
 const publishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
@@ -20,13 +21,16 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
-        <StatusBar style={colorScheme === "light" ? "dark" : "light"} />
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="index" />
-         <Stack.Screen name="(auth)/sign-in" />
-          <Stack.Screen name="(tabs)" />
-           <Stack.Screen name="sso-callback" />
-        </Stack>
+        <GlassPopupProvider>
+          <StatusBar style={colorScheme === "light" ? "dark" : "light"} />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(auth)/sign-in" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="settings" />
+            <Stack.Screen name="sso-callback" />
+          </Stack>
+        </GlassPopupProvider>
       </ClerkProvider>
     </SafeAreaProvider>
   );

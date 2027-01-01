@@ -2,8 +2,8 @@ import { useAuth, useUser } from "@clerk/expo";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
+import { useMemo } from "react";
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useGlassPopup } from "@/components/GlassPopup";
 import { ScreenBackground } from "@/components/ScreenBackground";
 import { CATEGORY_COLORS, useAppTheme } from "@/lib/theme";
 import { useGroceryStore } from "@/store/groceryStore";
@@ -23,25 +24,55 @@ export default function InsightsScreen() {
   const router = useRouter();
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { showPopup } = useGlassPopup();
 
   const items = useGroceryStore((s) => s.items);
   const clearCompleted = useGroceryStore((s) => s.clearCompleted);
   const reset = useGroceryStore((s) => s.reset);
 
-  const totalCount = items.length;
-  const completedCount = items.filter((item) => item.completed).length;
-  const pendingCount = totalCount - completedCount;
-  const completionRate =
-    totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-  const highPriorityRemaining = items.filter(
-    (item) => !item.completed && item.priority === "High"
-  ).length;
+  const {
+    totalCount,
+    completedCount,
+    pendingCount,
+    completionRate,
+    highPriorityRemaining,
+    categoryCounts,
+  } = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const cat of CATEGORIES) {
+      counts[cat] = 0;
+    }
 
-  const categoryCounts = CATEGORIES.map((category) => ({
-    category,
-    count: items.filter((item) => item.category === category).length,
-    color: CATEGORY_COLORS[category],
-  })).sort((a, b) => b.count - a.count);
+    let completed = 0;
+    let highRemaining = 0;
+    for (const item of items) {
+      if (item.completed) {
+        completed++;
+      } else if (item.priority === "High") {
+        highRemaining++;
+      }
+      counts[item.category] = (counts[item.category] ?? 0) + 1;
+    }
+
+    const total = items.length;
+    const pending = total - completed;
+    const rate = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+    const sortedCategories = CATEGORIES.map((category) => ({
+      category,
+      count: counts[category] ?? 0,
+      color: CATEGORY_COLORS[category],
+    })).sort((a, b) => b.count - a.count);
+
+    return {
+      totalCount: total,
+      completedCount: completed,
+      pendingCount: pending,
+      completionRate: rate,
+      highPriorityRemaining: highRemaining,
+      categoryCounts: sortedCategories,
+    };
+  }, [items]);
 
   const displayName =
     user?.fullName?.trim() ||
@@ -56,41 +87,50 @@ export default function InsightsScreen() {
   const hasRealAvatar = Boolean(user?.hasImage && user?.imageUrl);
 
   const handleSignOut = () => {
-    Alert.alert("Sign Out", "Are you sure you want to sign out?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Sign Out",
-        style: "destructive",
-        onPress: async () => {
-          await signOut();
-          reset();
-          router.replace("/(auth)/sign-in");
+    showPopup({
+      title: "Sign Out",
+      message: "Are you sure you want to sign out?",
+      variant: "destructive",
+      icon: "log-out-outline",
+      buttons: [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Sign Out",
+          style: "destructive",
+          onPress: async () => {
+            await signOut();
+            reset();
+            router.replace("/(auth)/sign-in");
+          },
         },
-      },
-    ]);
+      ],
+    });
   };
 
   const handleClearCompleted = () => {
     if (completedCount === 0) {
-      Alert.alert(
-        "Nothing to Clear",
-        "There are no completed items to remove."
-      );
+      showPopup({
+        title: "Nothing to Clear",
+        message: "There are no completed items to remove.",
+        variant: "info",
+      });
       return;
     }
 
-    Alert.alert(
-      "Clear Completed Items",
-      `Remove ${completedCount} completed item${completedCount === 1 ? "" : "s"} from your list?`,
-      [
+    showPopup({
+      title: "Clear Completed Items",
+      message: `Remove ${completedCount} completed item${completedCount === 1 ? "" : "s"} from your list?`,
+      variant: "destructive",
+      icon: "trash-outline",
+      buttons: [
         { text: "Cancel", style: "cancel" },
         {
           text: "Clear",
           style: "destructive",
           onPress: () => void clearCompleted(getToken),
         },
-      ]
-    );
+      ],
+    });
   };
 
   return (
@@ -105,7 +145,11 @@ export default function InsightsScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
-        <View
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Open profile settings"
+          activeOpacity={0.85}
+          onPress={() => router.push("/settings")}
           style={[
             styles.profileCard,
             { backgroundColor: theme.card, borderColor: theme.border },
@@ -149,7 +193,10 @@ export default function InsightsScreen() {
             accessibilityRole="button"
             accessibilityLabel="Sign out"
             hitSlop={6}
-            onPress={handleSignOut}
+            onPress={(e) => {
+              e.stopPropagation();
+              handleSignOut();
+            }}
             style={[styles.signOutBtn, { backgroundColor: theme.dangerBg }]}
           >
             <Ionicons
@@ -158,7 +205,7 @@ export default function InsightsScreen() {
               color={theme.dangerIcon}
             />
           </Pressable>
-        </View>
+        </TouchableOpacity>
 
         <View style={styles.kpiRow}>
           <View

@@ -6,10 +6,9 @@ import { Image } from "expo-image";
 import * as Linking from "expo-linking";
 import { Redirect, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   StyleSheet,
   Text,
@@ -17,6 +16,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useGlassPopup } from "@/components/GlassPopup";
 import { useAppTheme } from "@/lib/theme";
 
 WebBrowser.maybeCompleteAuthSession();
@@ -29,14 +29,31 @@ export default function SignInScreen() {
   const router = useRouter();
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { showPopup } = useGlassPopup();
   const [loadingProvider, setLoadingProvider] = useState<Provider | null>(null);
+  const [completingAuth, setCompletingAuth] = useState(false);
+  const authInFlightRef = useRef(false);
 
   if (isLoaded && isSignedIn) {
     return <Redirect href="/(tabs)" />;
   }
 
+  if (completingAuth) {
+    return (
+      <View
+        style={[
+          styles.completingContainer,
+          { backgroundColor: theme.background },
+        ]}
+      >
+        <ActivityIndicator size="large" color={theme.accent} />
+      </View>
+    );
+  }
+
   const handleOAuth = async (strategy: Provider, label: string) => {
-    if (loadingProvider) return;
+    if (authInFlightRef.current || loadingProvider) return;
+    authInFlightRef.current = true;
     setLoadingProvider(strategy);
 
     try {
@@ -70,6 +87,7 @@ export default function SignInScreen() {
       }
 
       if (createdSessionId && setActive) {
+        setCompletingAuth(true);
         await setActive({ session: createdSessionId });
         router.replace("/(tabs)");
         return;
@@ -83,28 +101,37 @@ export default function SignInScreen() {
       }
 
       if (signIn?.status === "needs_second_factor") {
-        Alert.alert(
-          "Additional Verification Required",
-          "Please complete second-factor verification for your account."
-        );
+        showPopup({
+          title: "Additional Verification Required",
+          message: "Please complete second-factor verification for your account.",
+          variant: "warning",
+        });
       } else if (signUp?.status === "missing_requirements") {
-        Alert.alert(
-          "Account Setup Incomplete",
-          "Your provider did not share all required account details."
-        );
+        showPopup({
+          title: "Account Setup Incomplete",
+          message: "Your provider did not share all required account details.",
+          variant: "warning",
+        });
       } else if (authSessionResult?.type === "success") {
-        Alert.alert(
-          "Sign-In Incomplete",
-          `Returned from ${label}, but no session was created. Make sure "${redirectUrl}" is allowed in your Clerk Dashboard redirect URLs.`
-        );
+        showPopup({
+          title: "Sign-In Incomplete",
+          message: `Returned from ${label}, but no session was created. Make sure "${redirectUrl}" is allowed in your Clerk Dashboard redirect URLs.`,
+          variant: "warning",
+        });
       }
     } catch (err) {
+      setCompletingAuth(false);
       const message =
         err instanceof Error
           ? err.message
           : `Unable to sign in with ${label}. Please try again.`;
-      Alert.alert("Sign-In Error", message);
+      showPopup({
+        title: "Sign-In Error",
+        message,
+        variant: "error",
+      });
     } finally {
+      authInFlightRef.current = false;
       setLoadingProvider(null);
     }
   };
@@ -143,7 +170,7 @@ export default function SignInScreen() {
       />
 
       <View style={[styles.topSection, { paddingTop: insets.top + 18 }]}>
-        <Text style={styles.brandTitle}>GROCIFY</Text>
+        <Text style={styles.brandTitle}>ShopNest</Text>
         <Text
           style={[
             styles.brandSubtitle,
@@ -275,14 +302,14 @@ export default function SignInScreen() {
 
           <TouchableOpacity
             accessibilityRole="button"
-            activeOpacity={0.85}
+            activeOpacity={0.82}
             disabled={loadingProvider !== null}
             onPress={() => handleOAuth("oauth_apple", "Apple")}
             style={[
               styles.providerBtn,
               {
-                backgroundColor: theme.appleBtnBg,
-                borderColor: theme.appleBtnBg,
+                backgroundColor: theme.providerBtnBg,
+                borderColor: theme.providerBtnBorder,
               },
             ]}
           >
@@ -291,18 +318,18 @@ export default function SignInScreen() {
                 <Ionicons name="logo-apple" size={20} color="#0F172A" />
               </View>
               <Text
-                style={[styles.providerLabel, { color: theme.appleBtnText }]}
+                style={[styles.providerLabel, { color: theme.providerBtnText }]}
               >
                 Continue with Apple
               </Text>
             </View>
             {loadingProvider === "oauth_apple" ? (
-              <ActivityIndicator size="small" color={theme.appleBtnText} />
+              <ActivityIndicator size="small" color={theme.accent} />
             ) : (
               <Ionicons
                 name="chevron-forward"
                 size={18}
-                color={theme.appleChevron}
+                color={theme.textFaint}
               />
             )}
           </TouchableOpacity>
@@ -331,6 +358,11 @@ export default function SignInScreen() {
 }
 
 const styles = StyleSheet.create({
+  completingContainer: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   root: {
     flex: 1,
     justifyContent: "space-between",

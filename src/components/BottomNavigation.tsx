@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { memo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppTheme } from "@/lib/theme";
@@ -52,7 +53,7 @@ const TAB_CONFIG: Record<
   },
 };
 
-export function BottomNavigation({
+export const BottomNavigation = memo(function BottomNavigation({
   state,
   emitter,
   navigateToTab,
@@ -135,7 +136,7 @@ export function BottomNavigation({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   wrapper: {

@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { memo } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useAppTheme } from "@/lib/theme";
 import type { GroceryItem } from "@/types/grocery";
@@ -11,7 +12,7 @@ interface GroceryCardProps {
   onDelete: (item: GroceryItem) => void;
 }
 
-export function GroceryCard({
+export const GroceryCard = memo(function GroceryCard({
   item,
   onToggle,
   onIncrement,
@@ -156,7 +157,7 @@ export function GroceryCard({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   card: {

@@ -9,11 +9,17 @@ import type {
 
 type GetTokenFn = () => Promise<string | null>;
 
+interface FetchOptions {
+  force?: boolean;
+}
+
 interface GroceryState {
   items: GroceryItem[];
   loading: boolean;
+  hasLoaded: boolean;
+  lastFetchedAt: number | null;
   error: string | null;
-  fetchItems: (getToken: GetTokenFn) => Promise<void>;
+  fetchItems: (getToken: GetTokenFn, options?: FetchOptions) => Promise<void>;
   addItem: (
     input: CreateGroceryInput,
     getToken: GetTokenFn
@@ -29,33 +35,83 @@ interface GroceryState {
   reset: () => void;
 }
 
-function getApiBaseUrl(): string {
-  const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (configured) return configured.replace(/\/+$/, "");
+const TOKEN_TTL_MS = 35_000;
+const FETCH_FRESH_MS = 15_000;
 
-  if (Platform.OS === "web") return "";
+let cachedToken: string | null = null;
+let cachedTokenAt = 0;
+let inFlightTokenPromise: Promise<string | null> | null = null;
+let inFlightFetchPromise: Promise<void> | null = null;
+let cachedBaseUrl: string | null = null;
+
+export function clearAuthTokenCache() {
+  cachedToken = null;
+  cachedTokenAt = 0;
+  inFlightTokenPromise = null;
+}
+
+async function getValidToken(
+  getToken: GetTokenFn,
+  forceRefresh = false
+): Promise<string> {
+  const now = Date.now();
+  if (!forceRefresh && cachedToken && now - cachedTokenAt < TOKEN_TTL_MS) {
+    return cachedToken;
+  }
+
+  if (!forceRefresh && inFlightTokenPromise) {
+    const existing = await inFlightTokenPromise;
+    if (existing) return existing;
+  }
+
+  inFlightTokenPromise = getToken()
+    .then((token) => {
+      if (token) {
+        cachedToken = token;
+        cachedTokenAt = Date.now();
+      }
+      return token;
+    })
+    .finally(() => {
+      inFlightTokenPromise = null;
+    });
+
+  const token = await inFlightTokenPromise;
+  if (!token) {
+    throw new Error("Please sign in to manage your grocery list.");
+  }
+  return token;
+}
+
+function getApiBaseUrl(): string {
+  if (cachedBaseUrl !== null) return cachedBaseUrl;
+
+  const configured = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (configured) {
+    cachedBaseUrl = configured.replace(/\/+$/, "");
+    return cachedBaseUrl;
+  }
+
+  if (Platform.OS === "web") {
+    cachedBaseUrl = "";
+    return cachedBaseUrl;
+  }
 
   const hostUri =
     Constants.expoConfig?.hostUri ??
     Constants.linkingUri?.replace(/^[a-z]+:\/\//, "").split("/")[0];
 
-  if (hostUri) {
-    return `http://${hostUri}`;
-  }
-
-  return "";
+  cachedBaseUrl = hostUri ? `http://${hostUri}` : "";
+  return cachedBaseUrl;
 }
 
 async function apiRequest<T>(
   path: string,
   getToken: GetTokenFn,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  retryOnAuth = true
 ): Promise<T> {
-  const token = await getToken();
-  if (!token) {
-    throw new Error("Please sign in to manage your grocery list.");
-  }
-
+  const token = await getValidToken(getToken);
   const baseUrl = getApiBaseUrl();
   const response = await fetch(`${baseUrl}${path}`, {
     ...options,
@@ -65,6 +121,12 @@ async function apiRequest<T>(
       ...(options.headers ?? {}),
     },
   });
+
+  if (response.status === 401 && retryOnAuth) {
+    clearAuthTokenCache();
+    await getValidToken(getToken, true);
+    return apiRequest<T>(path, getToken, options, false);
+  }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -81,26 +143,74 @@ async function apiRequest<T>(
 export const useGroceryStore = create<GroceryState>((set, get) => ({
   items: [],
   loading: false,
+  hasLoaded: false,
+  lastFetchedAt: null,
   error: null,
 
-  fetchItems: async (getToken) => {
-    set({ loading: true, error: null });
-    try {
-      const data = await apiRequest<{ items: GroceryItem[] }>(
-        "/api/groceries",
-        getToken
-      );
-      set({ items: data.items, loading: false });
-    } catch (err) {
-      set({
-        loading: false,
-        error: err instanceof Error ? err.message : "Failed to load items.",
-      });
+  fetchItems: async (getToken, options) => {
+    const force = options?.force ?? false;
+    const { hasLoaded, lastFetchedAt } = get();
+
+    if (
+      !force &&
+      hasLoaded &&
+      lastFetchedAt !== null &&
+      Date.now() - lastFetchedAt < FETCH_FRESH_MS
+    ) {
+      return;
     }
+
+    if (inFlightFetchPromise) {
+      return inFlightFetchPromise;
+    }
+
+    set({ loading: !hasLoaded || force, error: null });
+
+    inFlightFetchPromise = (async () => {
+      try {
+        const data = await apiRequest<{ items: GroceryItem[] }>(
+          "/api/groceries",
+          getToken
+        );
+        set({
+          items: data.items,
+          loading: false,
+          hasLoaded: true,
+          lastFetchedAt: Date.now(),
+        });
+      } catch (err) {
+        set({
+          loading: false,
+          error: err instanceof Error ? err.message : "Failed to load items.",
+        });
+      } finally {
+        inFlightFetchPromise = null;
+      }
+    })();
+
+    return inFlightFetchPromise;
   },
 
   addItem: async (input, getToken) => {
-    set({ error: null });
+    const tempId = -(Date.now() + Math.floor(Math.random() * 1000));
+    const nowIso = new Date().toISOString();
+    const optimisticItem: GroceryItem = {
+      id: tempId,
+      userId: "pending",
+      name: input.name,
+      category: input.category,
+      quantity: input.quantity,
+      priority: input.priority,
+      completed: false,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    set((state) => ({
+      error: null,
+      items: [optimisticItem, ...state.items],
+    }));
+
     try {
       const data = await apiRequest<{ item: GroceryItem }>(
         "/api/groceries",
@@ -111,13 +221,17 @@ export const useGroceryStore = create<GroceryState>((set, get) => ({
         }
       );
       set((state) => ({
-        items: [data.item, ...state.items],
+        items: state.items.map((item) =>
+          item.id === tempId ? data.item : item
+        ),
+        lastFetchedAt: Date.now(),
       }));
       return data.item;
     } catch (err) {
-      set({
+      set((state) => ({
+        items: state.items.filter((item) => item.id !== tempId),
         error: err instanceof Error ? err.message : "Failed to add item.",
-      });
+      }));
       return null;
     }
   },
@@ -205,5 +319,15 @@ export const useGroceryStore = create<GroceryState>((set, get) => ({
 
   clearError: () => set({ error: null }),
 
-  reset: () => set({ items: [], loading: false, error: null }),
+  reset: () => {
+    clearAuthTokenCache();
+    inFlightFetchPromise = null;
+    set({
+      items: [],
+      loading: false,
+      hasLoaded: false,
+      lastFetchedAt: null,
+      error: null,
+    });
+  },
 }));

@@ -2,10 +2,9 @@ import { useAuth } from "@clerk/expo";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -17,6 +16,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useGlassPopup } from "@/components/GlassPopup";
 import { ScreenBackground } from "@/components/ScreenBackground";
 import { useAppTheme } from "@/lib/theme";
 import { useGroceryStore } from "@/store/groceryStore";
@@ -40,63 +40,90 @@ export default function PlannerScreen() {
   const router = useRouter();
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { showPopup } = useGlassPopup();
 
   const items = useGroceryStore((s) => s.items);
   const addItem = useGroceryStore((s) => s.addItem);
 
   const [name, setName] = useState("");
-  const [quantityText, setQuantityText] = useState("1");
+  const [quantityText, setQuantityText] = useState("");
   const [category, setCategory] = useState<GroceryCategory>("Produce");
   const [priority, setPriority] = useState<GroceryPriority>("Low");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
-  const pendingItems = items.filter((item) => !item.completed);
-  const pendingCount = pendingItems.length;
-  const highPriorityCount = pendingItems.filter(
-    (item) => item.priority === "High"
-  ).length;
-  const totalUnits = pendingItems.reduce((sum, item) => sum + item.quantity, 0);
+  const { pendingCount, highPriorityCount, totalUnits } = useMemo(() => {
+    let pending = 0;
+    let high = 0;
+    let units = 0;
+    for (const item of items) {
+      if (!item.completed) {
+        pending++;
+        if (item.priority === "High") high++;
+        units += item.quantity;
+      }
+    }
+    return { pendingCount: pending, highPriorityCount: high, totalUnits: units };
+  }, [items]);
 
   const handleAddItem = async () => {
+    if (submittingRef.current) return;
+
     const trimmedName = name.trim();
     if (!trimmedName) {
-      Alert.alert("Item Name Required", "Please enter an item name.");
+      showPopup({
+        title: "Item Name Required",
+        message: "Please enter an item name.",
+        variant: "warning",
+      });
       return;
     }
 
     const quantity = Number(quantityText.trim());
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) {
-      Alert.alert(
-        "Invalid Quantity",
-        "Please enter a whole number between 1 and 9999."
-      );
+      showPopup({
+        title: "Add Quantity Number",
+        message: "Please enter a valid quantity.",
+        variant: "warning",
+      });
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
-    const created = await addItem(
-      {
-        name: trimmedName,
-        quantity,
-        category,
-        priority,
-      },
-      getToken
-    );
-    setSubmitting(false);
-
-    if (created) {
-      setName("");
-      setQuantityText("1");
-      setCategory("Produce");
-      setPriority("Low");
-      router.navigate("/(tabs)");
-    } else {
-      const storeError = useGroceryStore.getState().error;
-      Alert.alert(
-        "Could Not Add Item",
-        storeError ?? "Please check your connection and try again."
+    try {
+      const created = await addItem(
+        {
+          name: trimmedName,
+          quantity,
+          category,
+          priority,
+        },
+        getToken
       );
+
+      if (created) {
+        setName("");
+        setQuantityText("1");
+        setCategory("Produce");
+        setPriority("Low");
+        router.navigate("/(tabs)");
+        showPopup({
+          title: "Item Added",
+          message: `"${trimmedName}" has been added to your grocery list.`,
+          variant: "success",
+        });
+      } else {
+        const storeError = useGroceryStore.getState().error;
+        showPopup({
+          title: "Could Not Add Item",
+          message: storeError ?? "Please check your connection and try again.",
+          variant: "error",
+        });
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
   };
 

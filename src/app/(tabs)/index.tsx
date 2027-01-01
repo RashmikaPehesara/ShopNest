@@ -1,10 +1,10 @@
 import { useAuth } from "@clerk/expo";
 import { Ionicons } from "@expo/vector-icons";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useGlassPopup } from "@/components/GlassPopup";
 import { GroceryCard } from "@/components/GroceryCard";
 import { ScreenBackground } from "@/components/ScreenBackground";
 import { useAppTheme } from "@/lib/theme";
@@ -22,6 +23,7 @@ export default function GroceryListScreen() {
   const { getToken } = useAuth();
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
+  const { showPopup } = useGlassPopup();
 
   const items = useGroceryStore((s) => s.items);
   const loading = useGroceryStore((s) => s.loading);
@@ -31,10 +33,18 @@ export default function GroceryListScreen() {
   const deleteItem = useGroceryStore((s) => s.deleteItem);
   const clearError = useGroceryStore((s) => s.clearError);
 
-  const pendingCount = items.filter((item) => !item.completed).length;
-  const completedCount = items.filter((item) => item.completed).length;
-  const totalCount = items.length;
-  const progress = totalCount > 0 ? completedCount / totalCount : 0;
+  const { pendingCount, completedCount, progress } = useMemo(() => {
+    let completed = 0;
+    for (const item of items) {
+      if (item.completed) completed++;
+    }
+    const total = items.length;
+    return {
+      pendingCount: total - completed,
+      completedCount: completed,
+      progress: total > 0 ? completed / total : 0,
+    };
+  }, [items]);
 
   const handleToggle = useCallback(
     (item: GroceryItem) => {
@@ -60,78 +70,96 @@ export default function GroceryListScreen() {
 
   const handleDelete = useCallback(
     (item: GroceryItem) => {
-      Alert.alert(
-        "Delete Item",
-        `Remove "${item.name}" from your grocery list?`,
-        [
+      showPopup({
+        title: "Delete Item",
+        message: `Remove "${item.name}" from your grocery list?`,
+        variant: "destructive",
+        icon: "trash-outline",
+        buttons: [
           { text: "Cancel", style: "cancel" },
           {
             text: "Delete",
             style: "destructive",
             onPress: () => void deleteItem(item.id, getToken),
           },
-        ]
-      );
+        ],
+      });
     },
-    [deleteItem, getToken]
+    [deleteItem, getToken, showPopup]
   );
 
-  const renderHeader = () => (
-    <View style={styles.headerBlock}>
-      <View style={[styles.boardCard, { backgroundColor: theme.boardBg }]}>
-        <Text style={[styles.boardEyebrow, { color: theme.boardSubtext }]}>
-          TODAY
-        </Text>
-        <Text style={[styles.boardTitle, { color: theme.boardText }]}>
-          Your Grocery Board
-        </Text>
-        <Text style={[styles.boardMeta, { color: theme.boardSubtext }]}>
-          {pendingCount} pending · {completedCount} completed
-        </Text>
+  const headerComponent = useMemo(
+    () => (
+      <View style={styles.headerBlock}>
+        <View style={[styles.boardCard, { backgroundColor: theme.boardBg }]}>
+          <Text style={[styles.boardEyebrow, { color: theme.boardSubtext }]}>
+            TODAY
+          </Text>
+          <Text style={[styles.boardTitle, { color: theme.boardText }]}>
+            Your Grocery Board
+          </Text>
+          <Text style={[styles.boardMeta, { color: theme.boardSubtext }]}>
+            {pendingCount} pending · {completedCount} completed
+          </Text>
 
-        <View
-          style={[
-            styles.progressTrack,
-            { backgroundColor: theme.boardProgressTrack },
-          ]}
-        >
           <View
             style={[
-              styles.progressFill,
-              {
-                width: `${Math.round(progress * 100)}%`,
-                backgroundColor: theme.boardProgressFill,
-              },
+              styles.progressTrack,
+              { backgroundColor: theme.boardProgressTrack },
             ]}
-          />
+          >
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${Math.round(progress * 100)}%`,
+                  backgroundColor: theme.boardProgressFill,
+                },
+              ]}
+            />
+          </View>
         </View>
-      </View>
 
-      {error ? (
-        <View
-          style={[
-            styles.errorBanner,
-            { backgroundColor: theme.highBg, borderColor: theme.highText },
-          ]}
-        >
-          <Text style={[styles.errorText, { color: theme.highText }]}>
-            {error}
+        {error ? (
+          <View
+            style={[
+              styles.errorBanner,
+              { backgroundColor: theme.highBg, borderColor: theme.highText },
+            ]}
+          >
+            <Text style={[styles.errorText, { color: theme.highText }]}>
+              {error}
+            </Text>
+            <Pressable onPress={clearError} hitSlop={8}>
+              <Ionicons name="close" size={18} color={theme.highText} />
+            </Pressable>
+          </View>
+        ) : null}
+
+        <View style={styles.sectionHeader}>
+          <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>
+            SHOPPING ITEMS
           </Text>
-          <Pressable onPress={clearError} hitSlop={8}>
-            <Ionicons name="close" size={18} color={theme.highText} />
-          </Pressable>
+          <Text style={[styles.sectionCount, { color: theme.textFaint }]}>
+            {pendingCount} active
+          </Text>
         </View>
-      ) : null}
-
-      <View style={styles.sectionHeader}>
-        <Text style={[styles.sectionTitle, { color: theme.textMuted }]}>
-          SHOPPING ITEMS
-        </Text>
-        <Text style={[styles.sectionCount, { color: theme.textFaint }]}>
-          {pendingCount} active
-        </Text>
       </View>
-    </View>
+    ),
+    [theme, pendingCount, completedCount, progress, error, clearError]
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: GroceryItem }) => (
+      <GroceryCard
+        item={item}
+        onToggle={handleToggle}
+        onIncrement={handleIncrement}
+        onDecrement={handleDecrement}
+        onDelete={handleDelete}
+      />
+    ),
+    [handleToggle, handleIncrement, handleDecrement, handleDelete]
   );
 
   return (
@@ -139,16 +167,12 @@ export default function GroceryListScreen() {
       <FlatList
         data={items}
         keyExtractor={(item) => String(item.id)}
-        renderItem={({ item }) => (
-          <GroceryCard
-            item={item}
-            onToggle={handleToggle}
-            onIncrement={handleIncrement}
-            onDecrement={handleDecrement}
-            onDelete={handleDelete}
-          />
-        )}
-        ListHeaderComponent={renderHeader}
+        renderItem={renderItem}
+        ListHeaderComponent={headerComponent}
+        removeClippedSubviews={Platform.OS === "android"}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
         ListEmptyComponent={
           loading ? (
             <View style={styles.emptyBox}>
@@ -178,7 +202,7 @@ export default function GroceryListScreen() {
         refreshControl={
           <RefreshControl
             refreshing={loading && items.length > 0}
-            onRefresh={() => void fetchItems(getToken)}
+            onRefresh={() => void fetchItems(getToken, { force: true })}
             tintColor={theme.accent}
           />
         }
